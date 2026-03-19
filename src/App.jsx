@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Globe, ArrowLeft, Clock, Share2, ChevronRight, Activity, MapPin, Plus, Minus, ArrowUp, ArrowDown, ArrowLeft as ArrowLeftIcon, ArrowRight, Sun, Moon } from 'lucide-react';
+import { Globe, ArrowLeft, Clock, Share2, ChevronRight, Activity, MapPin, Plus, Minus, ArrowUp, ArrowDown, ArrowLeft as ArrowLeftIcon, ArrowRight, Sun, Moon, Search, X } from 'lucide-react';
 
 // --- TRANSLATIONS ---
 const T = {
@@ -22,6 +22,8 @@ const T = {
     capital: 'Capital',
     population: 'Population',
     clickToExplore: 'Click to explore',
+    searchPlaceholder: 'Search country...',
+    noResults: 'No results found',
   },
   ka: {
     title: 'გლობალური დამკვირვებელი',
@@ -42,6 +44,8 @@ const T = {
     capital: 'დედაქალაქი',
     population: 'მოსახლეობა',
     clickToExplore: 'დააჭირე სანახავად',
+    searchPlaceholder: 'ქვეყნის ძებნა...',
+    noResults: 'შედეგი არ მოიძებნა',
   }
 };
 
@@ -439,6 +443,12 @@ function WorldMap({ data, isVisible, isInteractive, onCountryClick, isFetching, 
   const transform = useRef({ x: 0, y: 0, scale: 1 });
   const isDragging = useRef(false);
   const startPos = useRef({ x: 0, y: 0 });
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchRef = useRef(null);
+  const dragStartPos = useRef({ x: 0, y: 0 }); // track original position for distance check
+  const hasDragged = useRef(false); // true if moved more than threshold
+  const DRAG_THRESHOLD = 6; // pixels
   const [hoveredCountry, setHoveredCountry] = useState(null);
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
 
@@ -488,13 +498,20 @@ function WorldMap({ data, isVisible, isInteractive, onCountryClick, isFetching, 
   const handleDown = (clientX, clientY) => {
     if (!isInteractive) return;
     isDragging.current = true;
+    hasDragged.current = false;
     startPos.current = { x: clientX - transform.current.x, y: clientY - transform.current.y };
+    dragStartPos.current = { x: clientX, y: clientY };
     if (containerRef.current) containerRef.current.style.cursor = 'grabbing';
   };
 
   const handleMove = (clientX, clientY) => {
     if (isInteractive) setMousePos({ x: clientX, y: clientY });
     if (!isDragging.current || !isInteractive) return;
+    const dx = clientX - dragStartPos.current.x;
+    const dy = clientY - dragStartPos.current.y;
+    if (Math.sqrt(dx * dx + dy * dy) > DRAG_THRESHOLD) {
+      hasDragged.current = true;
+    }
     transform.current = { ...transform.current, x: clientX - startPos.current.x, y: clientY - startPos.current.y };
     applyTransform(false);
   };
@@ -527,6 +544,7 @@ function WorldMap({ data, isVisible, isInteractive, onCountryClick, isFetching, 
 
   const handlePathClick = (e, country) => {
     if (!isInteractive) return;
+    if (hasDragged.current) return; // block accidental clicks after drag
     const pathNode = e.target;
     const bbox = pathNode.getBBox();
     const containerRect = containerRef.current.getBoundingClientRect();
@@ -582,7 +600,7 @@ function WorldMap({ data, isVisible, isInteractive, onCountryClick, isFetching, 
       onMouseMove={(e) => handleMove(e.clientX, e.clientY)}
       onMouseUp={handleUp}
       onMouseLeave={handleUp}
-      onTouchStart={(e) => handleDown(e.touches[0].clientX, e.touches[0].clientY)}
+      onTouchStart={(e) => { e.stopPropagation(); handleDown(e.touches[0].clientX, e.touches[0].clientY); }}
       onTouchMove={(e) => handleMove(e.touches[0].clientX, e.touches[0].clientY)}
       onTouchEnd={handleUp}
     >
@@ -595,7 +613,7 @@ function WorldMap({ data, isVisible, isInteractive, onCountryClick, isFetching, 
           <h1 className={`text-[10px] md:text-xs font-mono tracking-[0.2em] md:tracking-[0.3em] uppercase ${darkMode ? 'text-zinc-100' : 'text-zinc-900'}`}>{T[language].title}</h1>
         </div>
 
-        {/* Language + Dark mode toggles */}
+        {/* Language + Dark mode + Search toggles */}
         <div className="flex items-center gap-2">
           <div className={`flex items-center gap-2 text-[10px] md:text-xs font-mono tracking-widest px-3 py-1 rounded-full border pointer-events-auto ${darkMode ? 'bg-zinc-900/80 border-zinc-800 text-zinc-100' : 'bg-white/80 border-zinc-300 text-zinc-900'}`}>
             <button onClick={() => setLanguage('en')} className={`hover:text-current transition-colors py-1 ${language === 'en' ? 'font-bold' : 'opacity-40'}`}>EN</button>
@@ -608,7 +626,56 @@ function WorldMap({ data, isVisible, isInteractive, onCountryClick, isFetching, 
           >
             {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
           </button>
+          {/* Search button */}
+          <button
+            onClick={() => { setSearchOpen(o => !o); setSearchQuery(''); }}
+            className={`p-2 rounded-full border pointer-events-auto transition-colors ${darkMode ? 'bg-zinc-900/80 border-zinc-800 text-zinc-300 hover:bg-zinc-800' : 'bg-white/80 border-zinc-300 text-zinc-600 hover:bg-zinc-100'}`}
+          >
+            <Search className="w-3.5 h-3.5" />
+          </button>
         </div>
+
+        {/* Search dropdown */}
+        {searchOpen && isInteractive && (
+          <div className="pointer-events-auto w-64 md:w-72" ref={searchRef}>
+            <div className={`flex items-center gap-2 px-3 py-2 rounded-xl border shadow-2xl backdrop-blur-md ${darkMode ? 'bg-zinc-900/95 border-zinc-700' : 'bg-white/95 border-zinc-200'}`}>
+              <Search className={`w-4 h-4 shrink-0 ${darkMode ? 'text-zinc-500' : 'text-zinc-400'}`} />
+              <input
+                autoFocus
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                placeholder={T[language].searchPlaceholder}
+                className={`flex-1 bg-transparent text-sm font-mono outline-none ${darkMode ? 'text-zinc-100 placeholder:text-zinc-600' : 'text-zinc-900 placeholder:text-zinc-400'}`}
+              />
+              {searchQuery && (
+                <button onClick={() => setSearchQuery('')} className={`shrink-0 ${darkMode ? 'text-zinc-500 hover:text-zinc-300' : 'text-zinc-400 hover:text-zinc-700'}`}>
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            {searchQuery.trim().length > 0 && (
+              <div className={`mt-1 rounded-xl border overflow-hidden shadow-2xl backdrop-blur-md max-h-60 overflow-y-auto ${darkMode ? 'bg-zinc-900/95 border-zinc-700' : 'bg-white/95 border-zinc-200'}`}>
+                {(() => {
+                  const q = searchQuery.toLowerCase();
+                  const results = data.filter(c => c.name.toLowerCase().includes(q)).slice(0, 10);
+                  if (results.length === 0) return (
+                    <div className={`px-4 py-3 text-xs font-mono ${darkMode ? 'text-zinc-500' : 'text-zinc-400'}`}>{T[language].noResults}</div>
+                  );
+                  return results.map(country => (
+                    <button
+                      key={country.id}
+                      onClick={() => { setSearchOpen(false); setSearchQuery(''); onCountryClick(country.name); }}
+                      className={`w-full text-left px-4 py-2.5 text-sm font-mono flex items-center gap-2 transition-colors border-b last:border-0 ${darkMode ? 'text-zinc-200 hover:bg-zinc-800 border-zinc-800' : 'text-zinc-800 hover:bg-zinc-50 border-zinc-100'}`}
+                    >
+                      <MapPin className={`w-3 h-3 shrink-0 ${darkMode ? 'text-zinc-600' : 'text-zinc-400'}`} />
+                      {country.name}
+                    </button>
+                  ));
+                })()}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {isFetching && (
